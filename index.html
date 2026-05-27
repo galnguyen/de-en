@@ -167,33 +167,40 @@ apiKeyEl.value = localStorage.getItem('deutsch_key') || '';
 apiKeyEl.addEventListener('change', () => localStorage.setItem('deutsch_key', apiKeyEl.value.trim()));
 function getKey() { return apiKeyEl.value.trim(); }
 
-async function fetchRetry(url, opts, retries=5) {
+async function fetchRetry(url, opts, retries=3) {
   for (let i=0; i<retries; i++) {
     try {
       const r = await fetch(url, opts);
-      if (r.status===429 || r.status===503) { await new Promise(w=>setTimeout(w, Math.pow(2,i)*1000)); continue; }
+      if (r.status===429 || r.status===503) { const d=Math.min(30000,(i+1)*5000); notify('Rate limited, retrying in '+(d/1000)+'s...','info'); await new Promise(w=>setTimeout(w,d)); continue; }
       if (!r.ok) { const d=await r.json(); throw new Error(d?.error?.message||'HTTP '+r.status); }
       return await r.json();
-    } catch(e) { if(i===retries-1) throw e; await new Promise(w=>setTimeout(w, Math.pow(2,i)*1000)); }
+    } catch(e) { if(i===retries-1) throw e; await new Promise(w=>setTimeout(w,(i+1)*5000)); }
   }
+}
+
+async function geminiCall(model, key, body) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+key;
+  const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) { const e = new Error(data?.error?.message||'HTTP '+res.status); if (res.status===429||res.status===503) e.quota=true; throw e; }
+  const c = data.candidates?.[0];
+  if (!c) throw new Error('No response from model.');
+  return (c.content?.parts||[]).map(p=>p.text||'').join('');
 }
 
 async function gemini(prompt, isJson=false) {
   const key = getKey();
   if (!key) { notify('Set API key first.','error'); throw new Error('No key'); }
-  const models = ['gemini-2.0-flash','gemini-2.0-flash-lite','gemini-1.5-flash'];
+  const models = ['gemini-2.5-flash-lite','gemini-2.0-flash','gemini-2.0-flash-lite'];
+  const status = document.getElementById('statusBar');
   let lastErr;
   for (const model of models) {
     try {
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+key;
-      const payload = { contents:[{parts:[{text:prompt}]}], generationConfig: isJson ? {responseMimeType:'application/json'} : {} };
-      const data = await fetchRetry(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) throw new Error('Empty response');
-      return text;
-    } catch(e) { lastErr = e; }
+      status.textContent = 'Model: ' + model + '...';
+      return await geminiCall(model, key, { contents:[{parts:[{text:prompt}]}], generationConfig: isJson ? {responseMimeType:'application/json'} : {} });
+    } catch(e) { lastErr = e; if (!e.quota) throw e; }
   }
-  throw lastErr;
+  throw new Error('All models quota exceeded. Wait 2-3 min and retry.');
 }
 
 // ===== DIRECTION =====
