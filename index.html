@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ÜBERSETZER — Side-by-Side Translator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { orbitron: ['Orbitron','sans-serif'], mono: ['Space Mono','monospace'], sans: ['Inter','sans-serif'] },
+      colors: {
+        n: { bg:'var(--c-bg)', card:'var(--c-card)', border:'var(--c-border)', text:'var(--c-text)', dim:'var(--c-dim)',
+             cyan:'var(--c-cyan)', pink:'var(--c-pink)', green:'var(--c-green)', amber:'var(--c-amber)',
+             purple:'var(--c-purple)', red:'var(--c-red)', blue:'var(--c-blue)' }
+      }
+    }
+  }
+}
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@400;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+:root {
+  --c-bg:#e8e2d8; --c-card:#f5f1ea; --c-border:#d4cec4; --c-text:#2c2c2c; --c-dim:#8a8278;
+  --c-cyan:#3a7d6e; --c-pink:#c4606e; --c-green:#5a9a72; --c-amber:#c49332;
+  --c-purple:#7e62a8; --c-red:#c25050; --c-blue:#4e82a4;
+}
+body.theme-game {
+  --c-bg:#0f111a; --c-card:#181b28; --c-border:#2a2f42; --c-text:#e2e8f0; --c-dim:#64748b;
+  --c-cyan:#06b6d4; --c-pink:#ec4899; --c-green:#10b981; --c-amber:#f59e0b;
+  --c-purple:#8b5cf6; --c-red:#ef4444; --c-blue:#3b82f6;
+}
+body { background:var(--c-bg); color:var(--c-text); transition:background-color .3s,color .3s; }
+::-webkit-scrollbar { width:6px } ::-webkit-scrollbar-track { background:var(--c-bg) } ::-webkit-scrollbar-thumb { background:var(--c-border); border-radius:3px }
+input,textarea,select { background:var(--c-card)!important; color:var(--c-text)!important; border:1px solid var(--c-border)!important; }
+input:focus,textarea:focus,select:focus { border-color:var(--c-cyan)!important; box-shadow:0 0 0 2px rgba(6,182,212,.15)!important; outline:none; }
+
+#notification-container { position:fixed; bottom:20px; right:20px; z-index:1000; display:flex; flex-direction:column; gap:8px; }
+.toast { padding:12px 20px; border-radius:12px; background:var(--c-card); color:var(--c-text); border:1px solid var(--c-border); font-size:13px; font-weight:600; box-shadow:0 4px 12px rgba(0,0,0,.2); animation:slideIn .3s ease-out; }
+@keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:translateX(0);opacity:1} }
+
+/* ROLE COLORS — 10 distinct roles */
+.role-subject { background:rgba(239,68,68,.15); border-bottom:2px solid #ef4444; }
+.role-subject.active { background:rgba(239,68,68,.35); }
+.role-verb { background:rgba(6,182,212,.15); border-bottom:2px solid #06b6d4; }
+.role-verb.active { background:rgba(6,182,212,.35); }
+.role-object { background:rgba(245,158,11,.15); border-bottom:2px solid #f59e0b; }
+.role-object.active { background:rgba(245,158,11,.35); }
+.role-adverbial { background:rgba(139,92,246,.15); border-bottom:2px solid #8b5cf6; }
+.role-adverbial.active { background:rgba(139,92,246,.35); }
+.role-conjunction { background:rgba(16,185,129,.15); border-bottom:2px solid #10b981; }
+.role-conjunction.active { background:rgba(16,185,129,.35); }
+.role-preposition { background:rgba(236,72,153,.15); border-bottom:2px solid #ec4899; }
+.role-preposition.active { background:rgba(236,72,153,.35); }
+.role-adjective { background:rgba(59,130,246,.15); border-bottom:2px solid #3b82f6; }
+.role-adjective.active { background:rgba(59,130,246,.35); }
+.role-modal { background:rgba(234,179,8,.15); border-bottom:2px solid #eab308; }
+.role-modal.active { background:rgba(234,179,8,.35); }
+.role-auxiliary { background:rgba(168,85,247,.15); border-bottom:2px solid #a855f7; }
+.role-auxiliary.active { background:rgba(168,85,247,.35); }
+.role-other { background:rgba(148,163,184,.12); border-bottom:2px solid #94a3b8; }
+.role-other.active { background:rgba(148,163,184,.3); }
+
+.seg { display:inline; padding:2px 4px; border-radius:4px; cursor:pointer; transition:all .15s; line-height:2.2; }
+.seg:hover { filter:brightness(1.1); transform:scale(1.02); }
+
+.vn-tooltip { display:none; position:fixed; z-index:100; pointer-events:none; background:var(--c-card); border:1px solid var(--c-border); border-radius:10px; padding:10px 14px; box-shadow:0 8px 24px rgba(0,0,0,.2); max-width:280px; }
+.vn-tooltip .vn-source { font-weight:700; font-size:13px; color:var(--c-cyan); margin-bottom:4px; }
+.vn-tooltip .vn-target { font-size:12px; color:var(--c-dim); margin-bottom:6px; font-style:italic; }
+.vn-tooltip .vn-meaning { font-size:14px; font-weight:600; color:var(--c-text); }
+.vn-tooltip .vn-role { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:var(--c-dim); margin-top:4px; }
+</style>
+</head>
+<body class="min-h-screen py-6 px-4 sm:px-6 font-sans antialiased">
+<div id="notification-container"></div>
+<div id="vn-tooltip" class="vn-tooltip"></div>
+
+<!-- THEME TOGGLE -->
+<button id="themeToggle" class="fixed top-4 right-4 sm:top-6 sm:right-6 flex items-center gap-2 px-4 py-2 rounded-full border border-n-border bg-n-card text-n-dim hover:text-n-cyan hover:border-n-cyan transition-all text-xs font-mono font-bold shadow-sm z-50">
+  <i id="themeIcon" data-lucide="book-open" size="14"></i>
+  <span id="themeLabel" class="hidden sm:inline">LEARN</span>
+</button>
+
+<div class="max-w-7xl mx-auto space-y-6">
+
+<!-- HEADER -->
+<header class="text-center space-y-2 pt-2">
+  <h1 class="font-orbitron text-3xl sm:text-4xl font-black tracking-[.2em] text-n-cyan">ÜBERSETZER</h1>
+  <p class="text-n-dim text-[10px] font-mono tracking-[.3em] uppercase">Side-by-Side Structural Translation</p>
+</header>
+
+<!-- CONFIG -->
+<details class="bg-n-card border border-n-border rounded-xl p-4 max-w-2xl mx-auto">
+  <summary class="text-[10px] font-mono font-bold text-n-dim uppercase cursor-pointer tracking-wider flex items-center gap-2">
+    <i data-lucide="settings-2" size="12"></i> CONFIGURATION
+  </summary>
+  <div class="mt-3 space-y-2">
+    <input type="password" id="apiKey" class="w-full p-2.5 rounded-lg text-sm border" placeholder="Paste Gemini API Key...">
+    <p class="text-[10px] text-n-dim flex items-center gap-1"><i data-lucide="info" size="10"></i> Stored locally. Get one at <a href="https://aistudio.google.com/apikey" target="_blank" class="text-n-cyan underline">Google AI Studio</a>.</p>
+  </div>
+</details>
+
+<!-- DIRECTION TOGGLE + TRANSLATE -->
+<div class="flex items-center justify-center gap-4 flex-wrap">
+  <button id="dirBtn" class="flex items-center gap-2 bg-n-card border border-n-border px-5 py-2.5 rounded-full font-mono text-xs font-bold text-n-dim hover:text-n-cyan hover:border-n-cyan transition-all">
+    <span id="dirLabel">ENGLISH → DEUTSCH</span>
+    <i data-lucide="arrow-right-left" size="14"></i>
+  </button>
+  <button id="translateBtn" class="flex items-center gap-2 bg-n-cyan text-white px-6 py-2.5 rounded-lg text-sm font-bold hover:brightness-110 active:scale-95 transition-all shadow-md">
+    <i data-lucide="languages" size="16"></i> Translate
+  </button>
+</div>
+<div id="statusBar" class="text-center text-[10px] font-mono text-n-dim h-4"></div>
+
+<!-- SIDE-BY-SIDE PANELS -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+  <!-- SOURCE -->
+  <div class="bg-n-card rounded-2xl border border-n-border overflow-hidden flex flex-col">
+    <div class="px-5 py-3 border-b border-n-border flex items-center justify-between">
+      <span id="srcLabel" class="text-[10px] font-mono font-bold text-n-cyan uppercase tracking-widest">ENGLISH (SOURCE)</span>
+      <button id="clearBtn" class="text-[10px] text-n-dim hover:text-n-red font-mono flex items-center gap-1"><i data-lucide="trash-2" size="10"></i> CLEAR</button>
+    </div>
+    <textarea id="srcInput" class="w-full flex-1 min-h-[200px] p-5 text-base bg-transparent border-none resize-none leading-relaxed" placeholder="Paste your text here..."></textarea>
+    <div id="srcRendered" class="hidden p-5 text-base leading-[2.4] font-medium min-h-[200px] overflow-auto"></div>
+  </div>
+  <!-- TARGET -->
+  <div class="bg-n-card rounded-2xl border border-n-border overflow-hidden flex flex-col">
+    <div class="px-5 py-3 border-b border-n-border flex items-center justify-between">
+      <span id="tgtLabel" class="text-[10px] font-mono font-bold text-n-amber uppercase tracking-widest">DEUTSCH (TRANSLATION)</span>
+      <button id="copyBtn" class="text-[10px] text-n-dim hover:text-n-cyan font-mono flex items-center gap-1"><i data-lucide="copy" size="10"></i> COPY</button>
+    </div>
+    <div id="tgtRendered" class="p-5 text-base leading-[2.4] font-medium min-h-[200px] overflow-auto text-n-dim italic">Translation will appear here...</div>
+  </div>
+</div>
+
+<!-- LEGEND -->
+<div id="legend" class="hidden bg-n-card border border-n-border rounded-xl p-4 max-w-4xl mx-auto">
+  <div class="text-[10px] font-mono font-bold text-n-dim uppercase tracking-widest mb-3">SYNTACTIC ROLE LEGEND</div>
+  <div class="flex flex-wrap gap-2" id="legendItems"></div>
+</div>
+
+<!-- FOOTER -->
+<footer class="pt-8 pb-6 text-center">
+  <p class="text-[10px] text-n-dim font-mono tracking-widest">ENGINEERED BY <a href="https://galgorithms.wordpress.com/" target="_blank" class="text-n-cyan font-black underline decoration-2 underline-offset-4">GALGORITHMS</a></p>
+</footer>
+</div>
+
+<script>
+lucide.createIcons();
+
+// ===== THEME =====
+const themeToggle = document.getElementById('themeToggle');
+let isGame = localStorage.getItem('uebersetzer_theme') === 'game';
+function applyTheme() {
+  document.body.classList.toggle('theme-game', isGame);
+  document.getElementById('themeIcon').setAttribute('data-lucide', isGame ? 'gamepad-2' : 'book-open');
+  document.getElementById('themeLabel').textContent = isGame ? 'GAME' : 'LEARN';
+  lucide.createIcons();
+}
+applyTheme();
+themeToggle.addEventListener('click', () => { isGame = !isGame; localStorage.setItem('uebersetzer_theme', isGame ? 'game' : 'learn'); applyTheme(); });
+
+// ===== HELPERS =====
+function notify(msg, type='info') {
+  const c = document.getElementById('notification-container');
+  const t = document.createElement('div'); t.className = 'toast';
+  t.style.borderLeft = '4px solid ' + (type==='error' ? 'var(--c-red)' : type==='success' ? 'var(--c-green)' : 'var(--c-text)');
+  t.textContent = msg; c.appendChild(t);
+  setTimeout(() => { t.style.opacity='0'; t.style.transform='translateX(20px)'; setTimeout(() => t.remove(), 300); }, 4000);
+}
+
+const apiKeyEl = document.getElementById('apiKey');
+apiKeyEl.value = localStorage.getItem('deutsch_key') || '';
+apiKeyEl.addEventListener('change', () => localStorage.setItem('deutsch_key', apiKeyEl.value.trim()));
+function getKey() { return apiKeyEl.value.trim(); }
+
+async function fetchRetry(url, opts, retries=5) {
+  for (let i=0; i<retries; i++) {
+    try {
+      const r = await fetch(url, opts);
+      if (r.status===429) { await new Promise(w=>setTimeout(w, Math.pow(2,i)*1000)); continue; }
+      if (!r.ok) { const d=await r.json(); throw new Error(d?.error?.message||'HTTP '+r.status); }
+      return await r.json();
+    } catch(e) { if(i===retries-1) throw e; await new Promise(w=>setTimeout(w, Math.pow(2,i)*1000)); }
+  }
+}
+
+async function gemini(prompt, isJson=false) {
+  const key = getKey();
+  if (!key) { notify('Set API key first.','error'); throw new Error('No key'); }
+  const models = ['gemini-2.5-flash-lite','gemini-2.0-flash','gemini-2.0-flash-lite'];
+  let lastErr;
+  for (const model of models) {
+    try {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+key;
+      const payload = { contents:[{parts:[{text:prompt}]}], generationConfig: isJson ? {responseMimeType:'application/json'} : {} };
+      const data = await fetchRetry(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('Empty response');
+      return text;
+    } catch(e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+// ===== DIRECTION =====
+let direction = 'en-de'; // or 'de-en'
+const dirBtn = document.getElementById('dirBtn');
+const dirLabel = document.getElementById('dirLabel');
+const srcLabel = document.getElementById('srcLabel');
+const tgtLabel = document.getElementById('tgtLabel');
+
+function updateLabels() {
+  if (direction === 'en-de') {
+    dirLabel.textContent = 'ENGLISH \u2192 DEUTSCH';
+    srcLabel.textContent = 'ENGLISH (SOURCE)';
+    tgtLabel.textContent = 'DEUTSCH (TRANSLATION)';
+    document.getElementById('srcInput').placeholder = 'Paste English text here...';
+  } else {
+    dirLabel.textContent = 'DEUTSCH \u2192 ENGLISH';
+    srcLabel.textContent = 'DEUTSCH (SOURCE)';
+    tgtLabel.textContent = 'ENGLISH (TRANSLATION)';
+    document.getElementById('srcInput').placeholder = 'Paste German text here...';
+  }
+}
+updateLabels();
+dirBtn.addEventListener('click', () => { direction = direction==='en-de' ? 'de-en' : 'en-de'; updateLabels(); });
+
+// ===== ROLE CONFIG =====
+const ROLES = {
+  subject:     { label:'Subject',     color:'#ef4444', cls:'role-subject' },
+  verb:        { label:'Verb',        color:'#06b6d4', cls:'role-verb' },
+  object:      { label:'Object',      color:'#f59e0b', cls:'role-object' },
+  adverbial:   { label:'Adverbial',   color:'#8b5cf6', cls:'role-adverbial' },
+  conjunction: { label:'Conjunction',  color:'#10b981', cls:'role-conjunction' },
+  preposition: { label:'Preposition', color:'#ec4899', cls:'role-preposition' },
+  adjective:   { label:'Adjective',   color:'#3b82f6', cls:'role-adjective' },
+  modal:       { label:'Modal Verb',  color:'#eab308', cls:'role-modal' },
+  auxiliary:   { label:'Auxiliary',    color:'#a855f7', cls:'role-auxiliary' },
+  other:       { label:'Other',       color:'#94a3b8', cls:'role-other' }
+};
+
+function buildLegend(usedRoles) {
+  const el = document.getElementById('legendItems');
+  el.innerHTML = '';
+  usedRoles.forEach(r => {
+    const cfg = ROLES[r] || ROLES.other;
+    const chip = document.createElement('span');
+    chip.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-mono font-bold';
+    chip.style.background = cfg.color + '22';
+    chip.style.color = cfg.color;
+    chip.style.border = '1px solid ' + cfg.color + '44';
+    chip.textContent = cfg.label;
+    el.appendChild(chip);
+  });
+  document.getElementById('legend').classList.remove('hidden');
+}
+
+// ===== STATE =====
+let segments = { source: [], target: [] };
+
+// ===== RENDER =====
+function renderSegments(segs, container, side) {
+  container.innerHTML = '';
+  segs.forEach((seg, idx) => {
+    const span = document.createElement('span');
+    const role = (seg.role || 'other').toLowerCase().replace(/[^a-z]/g,'');
+    const cls = (ROLES[role] || ROLES.other).cls;
+    span.className = 'seg ' + cls;
+    span.textContent = seg.text;
+    span.dataset.idx = idx;
+    span.dataset.side = side;
+    span.dataset.role = role;
+    span.addEventListener('mouseenter', onSegEnter);
+    span.addEventListener('mousemove', onSegMove);
+    span.addEventListener('mouseleave', onSegLeave);
+    container.appendChild(span);
+    container.appendChild(document.createTextNode(' '));
+  });
+}
+
+function onSegEnter(e) {
+  const idx = parseInt(e.target.dataset.idx);
+  const side = e.target.dataset.side;
+  // highlight this + counterpart
+  highlightPair(idx, true);
+  // show tooltip
+  const src = segments.source[idx];
+  const tgt = segments.target[idx];
+  if (!src || !tgt) return;
+  const tip = document.getElementById('vn-tooltip');
+  const srcText = side === 'source' ? src.text : tgt.text;
+  const tgtText = side === 'source' ? tgt.text : src.text;
+  const vn = src.vietnamese || tgt.vietnamese || '';
+  const role = (src.role || 'other').toLowerCase().replace(/[^a-z]/g,'');
+  tip.innerHTML = '<div class="vn-source">' + escHtml(srcText) + ' \u2194 ' + escHtml(tgtText) + '</div>'
+    + '<div class="vn-meaning">\uD83C\uDDFB\uD83C\uDDF3 ' + escHtml(vn) + '</div>'
+    + '<div class="vn-role">' + ((ROLES[role]||ROLES.other).label) + '</div>';
+  tip.style.display = 'block';
+}
+
+function onSegMove(e) {
+  const tip = document.getElementById('vn-tooltip');
+  tip.style.left = Math.min(window.innerWidth - 290, e.clientX + 12) + 'px';
+  tip.style.top = (e.clientY - tip.offsetHeight - 10) + 'px';
+}
+
+function onSegLeave(e) {
+  const idx = parseInt(e.target.dataset.idx);
+  highlightPair(idx, false);
+  document.getElementById('vn-tooltip').style.display = 'none';
+}
+
+function highlightPair(idx, on) {
+  document.querySelectorAll('.seg[data-idx="'+idx+'"]').forEach(el => {
+    el.classList.toggle('active', on);
+  });
+}
+
+function escHtml(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+// ===== TRANSLATE =====
+const TRANSLATE_PROMPT = `You are a professional translator AND linguist. Your task has TWO phases.
+
+PHASE 1 — TRANSLATE NATURALLY:
+First produce a fluent, idiomatic, natural-sounding translation. NEVER translate word-for-word.
+- Use natural collocations and phrasing a native speaker would actually say.
+- Respect target language grammar: German verb-second (V2), verb-final in subordinate clauses, separable prefixes, case system.
+- Adapt idioms to their target-language equivalents (e.g. "it's raining cats and dogs" → "Es regnet in Strömen", NOT "Es regnet Katzen und Hunde").
+- Match the source register (formal/informal).
+
+PHASE 2 — STRUCTURAL ALIGNMENT:
+Then break BOTH the source and your natural translation into aligned phrase segments by syntactic role. Segments are matched by MEANING, not word position — word order between source and target WILL differ and that is correct.
+
+Source language: {SRC_LANG}
+Target language: {TGT_LANG}
+
+For every phrase/clause segment in the source, provide:
+- text: the source phrase
+- role: syntactic role (one of: subject, verb, object, adverbial, conjunction, preposition, adjective, modal, auxiliary, other)
+- vietnamese: Vietnamese meaning of this phrase
+
+And the corresponding target segment:
+- text: the translated phrase
+- role: same role as source
+- vietnamese: same Vietnamese meaning
+
+IMPORTANT RULES:
+- sourceSegments and targetSegments arrays MUST have the SAME length.
+- Each sourceSegments[i] corresponds to targetSegments[i].
+- Split segments by syntactic role so each segment has ONE role.
+- Include punctuation attached to the nearest word.
+- Segments are PHRASE-level (2-5 words typical), not single words.
+- Word order between source and target segments may differ — that is expected.
+- A segment's text must use the EXACT words from Phase 1 translation.
+- Cover ALL text — no words should be missing.
+
+Return ONLY valid JSON:
+{
+  "sourceSegments": [{"text": "...", "role": "...", "vietnamese": "..."}],
+  "targetSegments": [{"text": "...", "role": "...", "vietnamese": "..."}]
+}`;
+
+document.getElementById('translateBtn').addEventListener('click', async () => {
+  const input = document.getElementById('srcInput').value.trim();
+  if (!input) return notify('Paste some text first.','error');
+  const btn = document.getElementById('translateBtn');
+  const status = document.getElementById('statusBar');
+  btn.disabled = true;
+  btn.innerHTML = '<i data-lucide="loader-2" class="animate-spin" size="16"></i> Translating...';
+  lucide.createIcons();
+  status.textContent = 'Analyzing sentence structure...';
+
+  try {
+    const srcLang = direction==='en-de' ? 'English' : 'German';
+    const tgtLang = direction==='en-de' ? 'German' : 'English';
+    const prompt = TRANSLATE_PROMPT.replace('{SRC_LANG}',srcLang).replace('{TGT_LANG}',tgtLang) + '\n\nTEXT:\n' + input;
+    const raw = await gemini(prompt, true);
+    const data = JSON.parse(raw);
+
+    if (!data.sourceSegments || !data.targetSegments || data.sourceSegments.length !== data.targetSegments.length) {
+      throw new Error('Segment alignment mismatch — try again.');
+    }
+
+    segments.source = data.sourceSegments;
+    segments.target = data.targetSegments;
+
+    // Hide textarea, show rendered
+    document.getElementById('srcInput').classList.add('hidden');
+    const srcR = document.getElementById('srcRendered');
+    srcR.classList.remove('hidden');
+    renderSegments(segments.source, srcR, 'source');
+
+    const tgtR = document.getElementById('tgtRendered');
+    tgtR.classList.remove('italic','text-n-dim');
+    renderSegments(segments.target, tgtR, 'target');
+
+    // Legend
+    const usedRoles = [...new Set(segments.source.map(s => (s.role||'other').toLowerCase().replace(/[^a-z]/g,'')))];
+    buildLegend(usedRoles);
+
+    status.textContent = segments.source.length + ' aligned segments';
+    notify('Translation complete!','success');
+  } catch(e) {
+    notify('Error: ' + e.message, 'error');
+    status.textContent = 'Error';
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i data-lucide="languages" size="16"></i> Translate';
+    lucide.createIcons();
+  }
+});
+
+// ===== CLEAR =====
+document.getElementById('clearBtn').addEventListener('click', () => {
+  document.getElementById('srcInput').value = '';
+  document.getElementById('srcInput').classList.remove('hidden');
+  document.getElementById('srcRendered').classList.add('hidden');
+  document.getElementById('srcRendered').innerHTML = '';
+  const tgt = document.getElementById('tgtRendered');
+  tgt.innerHTML = 'Translation will appear here...';
+  tgt.classList.add('italic','text-n-dim');
+  document.getElementById('legend').classList.add('hidden');
+  document.getElementById('statusBar').textContent = '';
+  segments = { source:[], target:[] };
+});
+
+// ===== COPY =====
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const text = segments.target.map(s => s.text).join(' ');
+  if (!text) return notify('Nothing to copy.','error');
+  navigator.clipboard.writeText(text).then(() => notify('Copied!','success'));
+});
+</script>
+</body>
+</html>
