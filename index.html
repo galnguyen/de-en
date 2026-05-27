@@ -42,26 +42,17 @@ input:focus,textarea:focus,select:focus { border-color:var(--c-cyan)!important; 
 @keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:translateX(0);opacity:1} }
 
 /* ROLE COLORS — 10 distinct roles */
-.role-subject { background:rgba(239,68,68,.15); border-bottom:2px solid #ef4444; }
-.role-subject.active { background:rgba(239,68,68,.35); }
-.role-verb { background:rgba(6,182,212,.15); border-bottom:2px solid #06b6d4; }
-.role-verb.active { background:rgba(6,182,212,.35); }
-.role-object { background:rgba(245,158,11,.15); border-bottom:2px solid #f59e0b; }
-.role-object.active { background:rgba(245,158,11,.35); }
-.role-adverbial { background:rgba(139,92,246,.15); border-bottom:2px solid #8b5cf6; }
-.role-adverbial.active { background:rgba(139,92,246,.35); }
-.role-conjunction { background:rgba(16,185,129,.15); border-bottom:2px solid #10b981; }
-.role-conjunction.active { background:rgba(16,185,129,.35); }
-.role-preposition { background:rgba(236,72,153,.15); border-bottom:2px solid #ec4899; }
-.role-preposition.active { background:rgba(236,72,153,.35); }
-.role-adjective { background:rgba(59,130,246,.15); border-bottom:2px solid #3b82f6; }
-.role-adjective.active { background:rgba(59,130,246,.35); }
-.role-modal { background:rgba(234,179,8,.15); border-bottom:2px solid #eab308; }
-.role-modal.active { background:rgba(234,179,8,.35); }
-.role-auxiliary { background:rgba(168,85,247,.15); border-bottom:2px solid #a855f7; }
-.role-auxiliary.active { background:rgba(168,85,247,.35); }
-.role-other { background:rgba(148,163,184,.12); border-bottom:2px solid #94a3b8; }
-.role-other.active { background:rgba(148,163,184,.3); }
+.role-subject { color:#ef4444; }
+.role-verb { color:#06b6d4; }
+.role-object { color:#f59e0b; }
+.role-adverbial { color:#8b5cf6; }
+.role-conjunction { color:#10b981; }
+.role-preposition { color:#ec4899; }
+.role-adjective { color:#3b82f6; }
+.role-modal { color:#eab308; }
+.role-auxiliary { color:#a855f7; }
+.role-other { color:#94a3b8; }
+.seg.active { font-weight:900; }
 
 .seg { display:inline; padding:2px 4px; border-radius:4px; cursor:pointer; transition:all .15s; line-height:2.2; }
 .seg:hover { filter:brightness(1.1); transform:scale(1.02); }
@@ -363,6 +354,42 @@ Return ONLY valid JSON:
   "targetSegments": [{"text": "...", "role": "...", "vietnamese": "..."}]
 }`;
 
+// ===== CHUNKING: split long text into sentence groups =====
+function splitSentences(text) {
+  // Split on sentence-ending punctuation followed by space/newline, or on double newlines
+  const raw = text.split(/(?<=[.!?:])\s+|\n\n+/).map(s => s.trim()).filter(Boolean);
+  return raw.length ? raw : [text];
+}
+
+function chunkSentences(sentences, perChunk=3) {
+  const chunks = [];
+  for (let i = 0; i < sentences.length; i += perChunk) {
+    chunks.push({
+      sentences: sentences.slice(i, i + perChunk),
+      // Include last sentence of previous chunk as context (if any)
+      context: i > 0 ? sentences[i - 1] : null
+    });
+  }
+  return chunks;
+}
+
+async function translateChunk(chunk, srcLang, tgtLang) {
+  const textToTranslate = chunk.sentences.join(' ');
+  let contextNote = '';
+  if (chunk.context) {
+    contextNote = '\n\nCONTEXT (previous sentence for reference — do NOT translate or segment this, it is only for understanding pronouns/references):\n' + chunk.context;
+  }
+  const prompt = TRANSLATE_PROMPT.replace('{SRC_LANG}',srcLang).replace('{TGT_LANG}',tgtLang)
+    + contextNote
+    + '\n\nTEXT TO TRANSLATE (segment ONLY this text):\n' + textToTranslate;
+  const raw = await gemini(prompt, true);
+  const data = JSON.parse(raw);
+  if (!data.sourceSegments || !data.targetSegments || data.sourceSegments.length !== data.targetSegments.length) {
+    throw new Error('Segment alignment mismatch in chunk.');
+  }
+  return data;
+}
+
 document.getElementById('translateBtn').addEventListener('click', async () => {
   const input = document.getElementById('srcInput').value.trim();
   if (!input) return notify('Paste some text first.','error');
@@ -371,21 +398,24 @@ document.getElementById('translateBtn').addEventListener('click', async () => {
   btn.disabled = true;
   btn.innerHTML = '<i data-lucide="loader-2" class="animate-spin" size="16"></i> Translating...';
   lucide.createIcons();
-  status.textContent = 'Analyzing sentence structure...';
 
   try {
     const srcLang = direction==='en-de' ? 'English' : 'German';
     const tgtLang = direction==='en-de' ? 'German' : 'English';
-    const prompt = TRANSLATE_PROMPT.replace('{SRC_LANG}',srcLang).replace('{TGT_LANG}',tgtLang) + '\n\nTEXT:\n' + input;
-    const raw = await gemini(prompt, true);
-    const data = JSON.parse(raw);
+    const sentences = splitSentences(input);
+    const chunks = chunkSentences(sentences, 3); // 3 sentences per chunk
+    const allSource = [];
+    const allTarget = [];
 
-    if (!data.sourceSegments || !data.targetSegments || data.sourceSegments.length !== data.targetSegments.length) {
-      throw new Error('Segment alignment mismatch — try again.');
+    for (let i = 0; i < chunks.length; i++) {
+      status.textContent = 'Translating chunk ' + (i+1) + ' / ' + chunks.length + '...';
+      const data = await translateChunk(chunks[i], srcLang, tgtLang);
+      allSource.push(...data.sourceSegments);
+      allTarget.push(...data.targetSegments);
     }
 
-    segments.source = data.sourceSegments;
-    segments.target = data.targetSegments;
+    segments.source = allSource;
+    segments.target = allTarget;
 
     // Hide textarea, show rendered
     document.getElementById('srcInput').classList.add('hidden');
@@ -401,7 +431,7 @@ document.getElementById('translateBtn').addEventListener('click', async () => {
     const usedRoles = [...new Set(segments.source.map(s => (s.role||'other').toLowerCase().replace(/[^a-z]/g,'')))];
     buildLegend(usedRoles);
 
-    status.textContent = segments.source.length + ' aligned segments';
+    status.textContent = segments.source.length + ' aligned segments (' + chunks.length + ' chunks)';
     notify('Translation complete!','success');
   } catch(e) {
     notify('Error: ' + e.message, 'error');
