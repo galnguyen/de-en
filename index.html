@@ -52,10 +52,10 @@ input:focus,textarea:focus,select:focus { border-color:var(--c-cyan)!important; 
 .role-modal { color:#eab308; }
 .role-auxiliary { color:#a855f7; }
 .role-other { color:#94a3b8; }
-.seg.active { font-weight:900; }
+.seg.active { background:var(--seg-bg); }
 
-.seg { display:inline; padding:2px 4px; border-radius:4px; cursor:pointer; transition:all .15s; line-height:2.2; }
-.seg:hover { filter:brightness(1.1); transform:scale(1.02); }
+.seg { display:inline; padding:2px 4px; border-radius:4px; cursor:pointer; transition:background-color .15s; line-height:2.2; }
+.seg:hover { filter:brightness(1.1); }
 
 .vn-tooltip { display:none; position:fixed; z-index:100; pointer-events:none; background:var(--c-card); border:1px solid var(--c-border); border-radius:10px; padding:10px 14px; box-shadow:0 8px 24px rgba(0,0,0,.2); max-width:280px; }
 .vn-tooltip .vn-source { font-weight:700; font-size:13px; color:var(--c-cyan); margin-bottom:4px; }
@@ -267,6 +267,7 @@ function renderSegments(segs, container, side) {
     const role = (seg.role || 'other').toLowerCase().replace(/[^a-z]/g,'');
     const cls = (ROLES[role] || ROLES.other).cls;
     span.className = 'seg ' + cls;
+    span.style.setProperty('--seg-bg', (ROLES[role]||ROLES.other).color + '30');
     span.textContent = seg.text;
     span.dataset.idx = idx;
     span.dataset.side = side;
